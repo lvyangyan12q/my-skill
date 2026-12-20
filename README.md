@@ -76,24 +76,33 @@ my-skill/
 
 新加入的两个技能不依赖 dcom 的 .specify 脚本、固定服务器或内部知识库。使用前检查目标项目版本和实际命令；不要为了安装 skill 自动升级项目依赖。
 
-## 使用 CC Switch 安装
+## 使用 magpie 安装
 
-在 CC Switch 的 Skills 页面打开「仓库管理」，添加以下仓库：
+skill 统一由 magpie 的 Library 管理，它会用软链把库里的 skill 接到各个 agent（Claude Code、Codex、Pi 等），改一处全部生效。
+
+在 magpie 的 **Library › Skills** 页面添加本仓库：
 
 | 字段 | 值 |
 | --- | --- |
-| Owner | `lvyangyan12q` |
-| Name | `my-skill` |
-| Branch | `main` |
-| Subdirectory | `skills` |
+| 仓库 | `https://github.com/lvyangyan12q/my-skill` |
+| 分支 | `main` |
+| 子目录 | `skills` |
 
-保存后刷新技能列表，搜索需要的技能并安装到目标应用。远程安装读取 GitHub 上的内容，本地改动需要提交并推送后才能被扫描到。
+添加后刷新，勾选要装给哪些 agent。远程读取的是 GitHub 上的内容，本地改动需要提交并推送后才能被扫到。
 
-仓库地址：<https://github.com/lvyangyan12q/my-skill>
+装完后的日常维护走 CLI：
 
-如果列表为空，先确认分支和子目录填写正确，再检查 CC Switch 是否能访问 GitHub。终端 Git 命令使用的临时代理设置不会自动应用到 CC Switch。
+```bash
+magpie library skill update          # 从 GitHub 重新拉取所有 skill
+magpie library skill auto-update on # 源头变了自动跟进（本地改过的保持不动）
+magpie library skill agents <name> claude,codex,pi   # 改某个 skill 给哪些 agent
+magpie library                      # 看当前每个 agent 拿到了什么
+```
 
-参考：[CC Switch 官方 Skills 使用说明](https://github.com/farion1231/cc-switch/blob/main/docs/user-manual/zh/3-extensions/3.3-skills.md)。
+两点注意：
+
+- **不要**手工往 agent 的 skills 目录里放东西，magpie 同步时会把实体目录换成软链，手放的会被覆盖。
+- `pi-extensions/` 不是 skill，不进 Library。它要复制到 `~/.pi/agent/extensions/` 才生效。
 
 ## 手动安装
 
@@ -103,6 +112,12 @@ my-skill/
 - Codex：`~/.codex/skills/ssh-connect/SKILL.md`
 
 Windows 上 `~` 对应当前用户目录，例如 `C:\Users\你的用户名`。若应用使用自定义配置目录，以实际设置为准。保持技能文件夹完整，不要把整个仓库作为一个技能复制进去。
+
+如果这台机器的 skills 目录已经由 magpie 管理（里面是指向 `~/.config/magpie/library/skills/` 的软链），手工复制进去的会被下次同步覆盖。这种情况改用：
+
+```bash
+magpie library skill take-over <name>   # 把 agent 里已有的 skill 收进库，之后统一管理
+```
 
 ## 添加技能
 
