@@ -8,7 +8,8 @@
  *   bash   default timeout, stated in the tool description and in the result; output goes to a
  *          file, so a chatty job can neither block the call nor die of SIGPIPE; long output keeps
  *          1/3 head + 2/3 tail, cut on line boundaries, with the full output saved and a `sed -n`
- *          hint; carriage-return progress bars are collapsed.
+ *          hint; carriage-return progress bars are collapsed. The tool also declares the same
+ *          outputSchema as Pi's bash and returns structuredContent for codemode scripts.
  *          POSIX: on timeout only the foreground command is stopped, background jobs (`cmd &`,
  *          nohup, setsid, daemons) keep running.
  *          Windows: bash is Git Bash (OPPI_BASH -> ~/.pi/agent/settings.json shellPath -> Git for
@@ -20,9 +21,10 @@
  *   all    common argument aliases (file_path, cmd, old_string, ...) are accepted; anything else
  *          fails with Pi's validation error, which names the expected parameter.
  *
- * Settings (environment): OPPI_BASH_TIMEOUT (seconds, default 300), OPPI_MAX_OUTPUT_CHARS (default
- * 12000), OPPI_OUTPUT_DIR (default /tmp/oppi-output; on Windows %TEMP%\oppi-output), OPPI_BASH
- * (Windows only: bash executable to use).
+ * Settings (environment): OPPI_BASH_TIMEOUT (seconds, default 300), OPPI_MAX_OUTPUT_CHARS
+ * (default: 12000, or 200000 when context-mode's ctx_* tools are active), OPPI_OUTPUT_DIR
+ * (default /tmp/oppi-output; on Windows %TEMP%\oppi-output), OPPI_BASH (Windows only: bash
+ * executable to use).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, unlinkSync } from "node:fs";
@@ -423,7 +425,17 @@ const bashOutputSchema = Type.Object({
 	exit_code: Type.Number(),
 	wall_time_seconds: Type.Number(),
 });
-const STRUCTURED_OUTPUT_MAX_CHARS = 1024 * 1024;
+/** Same cap as Pi's bash tool: bytes of `structuredContent.output` handed to codemode scripts. */
+const STRUCTURED_OUTPUT_MAX_BYTES = 1024 * 1024;
+
+/** Cut `text` to at most `maxBytes` UTF-8 bytes without splitting a multi-byte character. */
+function sliceUtf8(text: string, maxBytes: number): { text: string; truncated: boolean } {
+	const buf = Buffer.from(text, "utf8");
+	if (buf.length <= maxBytes) return { text, truncated: false };
+	let end = maxBytes;
+	while (end > 0 && (buf[end] & 0xc0) === 0x80) end--; // buf[end] is the first excluded byte; back up over a split character
+	return { text: buf.subarray(0, end).toString("utf8"), truncated: true };
+}
 
 function bashTool(pi?: { getActiveTools?: () => string[] }) {
 	return {
@@ -455,8 +467,9 @@ function bashTool(pi?: { getActiveTools?: () => string[] }) {
 			const maxOutputChars = outputLimit(pi);
 			let fullPath: string | undefined;
 			const fullOutput = collapseCarriageReturns(run.output);
+			const structured = sliceUtf8(fullOutput, STRUCTURED_OUTPUT_MAX_BYTES);
 			let output = fullOutput;
-			if (output.length > maxOutputChars) {
+			if (output.length > maxOutputChars || structured.truncated) {
 				fullPath = run.outputFile.replace(/\.log$/, ".full.log");
 				copyFileSync(run.outputFile, fullPath); // a snapshot: background jobs may still append to the original
 			}
@@ -466,11 +479,7 @@ function bashTool(pi?: { getActiveTools?: () => string[] }) {
 			try {
 				unlinkSync(run.outputFile.replace(/\.log$/, ".pid"));
 			} catch {}
-			const truncated = output.length > maxOutputChars;
 			output = truncateMiddle(output, maxOutputChars, fullPath).text;
-			const structuredOutput = fullOutput.length > STRUCTURED_OUTPUT_MAX_CHARS
-				? fullOutput.slice(0, STRUCTURED_OUTPUT_MAX_CHARS)
-				: fullOutput;
 			const notes: string[] = [];
 			if (run.aborted) notes.push("[command aborted]");
 			else if (run.timedOut)
@@ -486,11 +495,12 @@ function bashTool(pi?: { getActiveTools?: () => string[] }) {
 			return {
 				content: [{ type: "text" as const, text }],
 				details: { exitCode: run.exitCode, timedOut: run.timedOut, seconds: run.seconds, fullOutputPath: fullPath },
-				// the shape Pi's own bash tool declares, so codemode's `tools.bash(args)` stays structured
+				// the shape Pi's own bash tool declares, so codemode's `tools.bash(args)` stays structured.
+				// Like Pi's bash, `truncated` means `output` itself was cut (at 1 MiB), not the model text.
 				structuredContent: {
-					output: structuredOutput,
-					truncated: truncated || fullOutput.length > STRUCTURED_OUTPUT_MAX_CHARS,
-					...(fullPath ? { full_output_path: fullPath } : {}),
+					output: structured.text,
+					truncated: structured.truncated,
+					...(structured.truncated && fullPath ? { full_output_path: fullPath } : {}),
 					exit_code: run.exitCode ?? -1,
 					wall_time_seconds: Math.round(run.seconds * 10) / 10,
 				},

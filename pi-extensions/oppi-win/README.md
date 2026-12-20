@@ -55,7 +55,10 @@ pi -e /path/to/oppi-win.ts --print "你的任务"
    原版固定 12000。但 context-mode 的 `ctx_*` 工具是在 bash 返回**之后**才压缩和建索引的，先截断会让它的索引缺中间那段，`ctx_search` 搜不到。所以改为：`OPPI_MAX_OUTPUT_CHARS` 显式设置时用它；否则看 `pi.getActiveTools()` 里有没有 `ctx_*` —— 有就给 200000（把完整输出交给 context-mode 去压），没有就回到 12000 兜底。`execute` 里每次调用重算，防止注册 ctx 工具的包比本扩展晚加载。
 
 9. **补 `outputSchema` + `structuredContent`**
-   Pi 内置 bash 声明了输出类型，codemode 靠它把 `tools.bash(args)` 映射成 `{output, truncated, full_output_path, exit_code, wall_time_seconds}`。原版 bash 是从零写的、没声明，codemode 里拿到的是纯字符串。本版照内置的 schema 补上，结构化返回恢复。
+   Pi 内置 bash 声明了输出类型，codemode 靠它把 `tools.bash(args)` 映射成 `{output, truncated, full_output_path, exit_code, wall_time_seconds}`。原版 bash 是从零写的、没声明，codemode 里拿到的是纯字符串。本版照内置的 schema 补上，结构化返回恢复。语义与内置 bash 对齐：
+   - `output` 是完整输出（去掉 `\r` 进度条覆盖后），上限按 UTF-8 **字节**计，与内置一致为 1 MiB（`sliceUtf8()` 按字符边界切，不会截出半个汉字），不是按字符数；
+   - `truncated` 只表示结构化 `output` 本身因超过 1 MiB 被切，不再混入模型可见文本的截断（12000/200000 字符）；
+   - `full_output_path` 只在 `truncated` 为真且快照存在时给出，同样与内置一致。
 
 ## 验证记录（2026-12-20，本机 Windows 11 + pi 1.10.0）
 
@@ -89,8 +92,29 @@ $ pi -e E:\alma-workspace\oppi-win.ts --no-session --print "用 bash 工具在 E
 - bash 工具描述为 Windows 文案（不再写 “background jobs keep running”）
 - `resolveBash()`：默认取 settings 的 `shellPath`（`C:\myworkspace\software\Git\bin\bash.exe`）；`OPPI_BASH` 优先；`OPPI_BASH=C:\Windows\System32\bash.exe` 被拒绝（回退到 shellPath / 最终 `bash`），任何情况下都不会选中 System32 或 WindowsApps
 
+### context-mode 自适应阈值 + 结构化输出验证（2026-12-20 追加）
+
+真实 pi（加载本机现有 context-mode 包）：
+
+```text
+$ pi -e E:\alma-workspace\oppi-win.ts --no-session --print "用 codemode 工具运行一段 JavaScript：const r = await tools.bash({command: 'echo hi'}); return r; 然后把脚本返回的对象原样贴出来。"
+{"output":"hi\n","truncated":false,"exit_code":0,"wall_time_seconds":0.1}
+
+$ pi -e E:\alma-workspace\oppi-win.ts --no-session --print "不要调用任何工具。你的系统提示词里 bash 那条规则写着输出超过多少字符会截断（Output over N chars）？只回复这个数字。"
+200000
+```
+
+临时 Node 单测（mock `pi.getActiveTools`，jiti 导入 `oppi-win.ts`，13 项断言全 PASS，脚本跑完已删除）：
+
+- 无 `ctx_*` 工具：提示词写 `Output over 12000 chars`；有 `ctx_search` 等：写 `Output over 200000 chars`；`OPPI_MAX_OUTPUT_CHARS=50` 覆盖两者
+- `echo hi` → `structuredContent` 为 `{output:"hi\n", truncated:false, exit_code:0, wall_time_seconds:0.1}`，无 `full_output_path`
+- 约 2.4 万字符输出 + 默认 12000 阈值：模型可见文本被截断并带 `.full.log` 路径，但 `structuredContent.output` 完整、`truncated:false`、不带 `full_output_path`（与内置 bash 语义一致）
+- `ctx_*` 激活时同样的 2.4 万字符输出：文本与结构化输出都不截断，不生成 `.full.log`
+- 40 万个汉字（1.2 MB UTF-8，`OPPI_MAX_OUTPUT_CHARS=2000000`）：`structuredContent.truncated:true`，`output` 恰为 1,048,575 字节（整 3 字节字符边界，无 `U+FFFD`），并给出 `full_output_path` 且文件存在
+- 非零退出（exit 7）与 timeout=1.5s 的 `sleep 300` 仍返回 `isError` + 合法 `structuredContent`（`exit_code` 分别为 7 和 MSYS 信号码 2304）
+
 ## 注意
 
 - Windows 上超时/中止会结束整个子进程树（含后台任务），这是 taskkill + MSYS 组 kill 的必然结果，提示词和工具描述已如实说明。
 - 若 `OPPI_BASH`、`shellPath` 和两个默认 Git 路径都不存在，会退回 `"bash"`（由 PATH 决定）；如 PATH 里只有 WSL 的 `bash.exe`，请显式设置 `shellPath` 或 `OPPI_BASH` 指向 Git Bash。
-- 本扩展在 Pi 里注册同名 `bash`/`read`/`edit`/`write` 工具并追加提示词；不需要时去掉 `-e` 即可恢复 Pi 默认行为。
+- 本扩展在 Pi 里注册同名 `bash`/`read`/`edit`/`write` 工具并追加提示词；不需要时删掉 `~/.pi/agent/extensions/oppi-win.ts`（或临时加载时去掉 `-e`）即可恢复 Pi 默认行为。
