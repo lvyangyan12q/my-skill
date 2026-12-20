@@ -13,6 +13,7 @@
 | [output-design](skills/output-design/SKILL.md) | 将复杂内容转为清晰中英文、图示或离线交互 HTML，保留事实、条件与来源。 |
 | [tb-query](skills/tb-query/SKILL.md) | 复用浏览器登录态查询 Teambition 项目、需求与 bug，按功能和阶段统计工时及缺陷数。 |
 | [meeting-minutes-md](skills/meeting-minutes-md/SKILL.md) | 将钉钉 AI 听记、会议转写或历史纪要整理为标准中文会议纪要 Markdown。 |
+| [work-summary](skills/work-summary/SKILL.md) | 按公司日报标准写工作总结：上午下午分段、编号、带功能标签、附思考与建议；可从 Claude Code / Codex / Antigravity 日志抽取，也可从口述整理。 |
 
 ## 目录结构
 
@@ -39,9 +40,11 @@ my-skill/
     ├── karate-api-testing/
     │   ├── SKILL.md
     │   └── references/environment.md
-    └── meeting-minutes-md/
-        ├── SKILL.md
-        └── references/（钉钉输入模板与纪要格式）
+    ├── meeting-minutes-md/
+    │   ├── SKILL.md
+    │   └── references/（钉钉输入模板与纪要格式）
+    └── work-summary/
+        └── SKILL.md
 ```
 
 ## 环境依赖
@@ -57,6 +60,7 @@ my-skill/
 | output-design | 文字与图示按宿主能力使用；生成离线 HTML 需要 Python 3，仅用标准库 | 浏览器用于视觉与交互验证；生成器无需网络或前端依赖 |
 | tb-query | 支持操作已有会话的浏览器工具、可访问 TB 的网络及目标浏览器登录态 | 工具明确支持同源会话请求时可按接口参考读取；否则使用页面查询，无需单独凭据文件 |
 | meeting-minutes-md | 可读取会议材料和 Markdown 模板 | 提供 DOCX 模板时需要能读取 DOCX |
+| work-summary | 无；按口述整理只需文字输入 | 从日志抽取时读取本机 Claude Code / Codex / Antigravity 会话记录，Codex 目录以 CODEX_HOME 为准 |
 
 新加入的两个技能不依赖 dcom 的 .specify 脚本、固定服务器或内部知识库。使用前检查目标项目版本和实际命令；不要为了安装 skill 自动升级项目依赖。
 
