@@ -15,11 +15,23 @@
 | [meeting-minutes-md](skills/meeting-minutes-md/SKILL.md) | 将钉钉 AI 听记、会议转写或历史纪要整理为标准中文会议纪要 Markdown。 |
 | [work-summary](skills/work-summary/SKILL.md) | 按公司日报标准写工作总结：上午下午分段、编号、带功能标签、附思考与建议；可从 Claude Code / Codex / Antigravity 日志抽取，也可从口述整理。 |
 
+## Pi 扩展
+
+`pi-extensions/` 下是给 Pi coding agent 用的扩展，不是 skill。每个扩展一个目录，含源文件和说明。
+
+| 扩展 | 用途 |
+| --- | --- |
+| [oppi-win](pi-extensions/oppi-win/README.md) | oppi 的 Windows 兼容版：替换 Pi 的 bash/read/edit/write，补默认超时、超时杀进程树、长输出保头尾、参数别名；截断阈值按 context-mode 是否加载自适应，并补回 codemode 依赖的结构化返回。 |
+
 ## 目录结构
 
 ```text
 my-skill/
 ├── README.md
+├── pi-extensions/
+│   └── oppi-win/
+│       ├── oppi-win.ts
+│       └── README.md
 └── skills/
     ├── ssh-connect/
     │   └── SKILL.md
